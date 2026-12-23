@@ -1103,7 +1103,10 @@ class RemoteScreenState extends State<RemoteScreen>
   }
 
   Widget _pictureOutput(ORRemoteViewer viewer) {
-    if (kIsWeb) return viewer.webVideo;
+    if (kIsWeb) {
+      final video = viewer.webVideo;
+      return canControl ? WebRemoteControlRegion(child: video) : video;
+    }
     if (widget.multiScreen?.merged case final layout?) {
       return MultiScreenPicture(layout: layout, mainTexture: viewer.textureId);
     }
@@ -1283,6 +1286,46 @@ class RemoteScreenState extends State<RemoteScreen>
           ),
         );
       },
+    );
+  }
+}
+
+/// Keep secondary clicks available to the remote desktop under the pointer.
+class WebRemoteControlRegion extends StatefulWidget {
+  const WebRemoteControlRegion({super.key, required this.child});
+
+  final Widget child;
+
+  @override
+  State<WebRemoteControlRegion> createState() => _WebRemoteControlRegionState();
+}
+
+class _WebRemoteControlRegionState extends State<WebRemoteControlRegion> {
+  bool _restoreMenu = false;
+
+  void _restore() {
+    if (!_restoreMenu) return;
+    _restoreMenu = false;
+    unawaited(BrowserContextMenu.enableContextMenu());
+  }
+
+  @override
+  void dispose() {
+    // MouseRegion does not send onExit when removed under a stationary pointer.
+    _restore();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return MouseRegion(
+      onEnter: (_) {
+        if (!BrowserContextMenu.enabled) return;
+        _restoreMenu = true;
+        unawaited(BrowserContextMenu.disableContextMenu());
+      },
+      onExit: (_) => _restore(),
+      child: widget.child,
     );
   }
 }
