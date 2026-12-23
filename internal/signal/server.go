@@ -235,7 +235,7 @@ func newServer(config ServerConfig) (http.Handler, *broker) {
 	}
 	if config.FlutterWebDirectory != "" {
 		// The Flutter client is the web app; /app/ is kept for old links.
-		mux.Handle("GET /", http.FileServer(http.Dir(config.FlutterWebDirectory)))
+		mux.Handle("GET /", flutterWebHandler(config.FlutterWebDirectory))
 		mux.HandleFunc("GET /app/", func(w http.ResponseWriter, r *http.Request) {
 			http.Redirect(w, r, "/", http.StatusPermanentRedirect)
 		})
