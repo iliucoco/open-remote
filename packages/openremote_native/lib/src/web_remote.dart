@@ -18,6 +18,25 @@ MethodChannel remoteChannel() => _WebChannel();
 
 typedef _Message = Map<String, dynamic>;
 
+Map<String, Object?> webJoinMessage(Map<String, Object?> args) => {
+  'kind': 'join',
+  // Chrome can receive RTP without assembling a frame at Retina sizes such
+  // as 3840x2486. Let the host scale to the existing 3840x2400 UHD limit.
+  'profile': args['profile'] == 'high' ? 'uhd' : args['profile'],
+  for (final key in const [
+    'token',
+    'source',
+    'target',
+    'assistTarget',
+    'verifyCode',
+    'useFavoriteCode',
+    'saveFavoriteCode',
+    'mode',
+    'relayOnly',
+  ])
+    if (args.containsKey(key)) key: args[key],
+};
+
 class _WebChannel extends MethodChannel {
   _WebChannel() : super('openremote_native/remote') {
     ui_web.platformViewRegistry.registerViewFactory(
@@ -118,24 +137,7 @@ class _Viewer {
       _timeout(15, '连接信令服务器超时');
       socket.onopen = ((web.Event _) {
         if (_closed) return;
-        socket.send(
-          jsonEncode({
-            'kind': 'join',
-            for (final key in const [
-              'token',
-              'source',
-              'target',
-              'assistTarget',
-              'verifyCode',
-              'useFavoriteCode',
-              'saveFavoriteCode',
-              'mode',
-              'profile',
-              'relayOnly',
-            ])
-              if (args.containsKey(key)) key: args[key],
-          }).toJS,
-        );
+        socket.send(jsonEncode(webJoinMessage(args)).toJS);
       }).toJS;
       socket.onmessage = ((web.MessageEvent event) {
         if (_closed) return;
