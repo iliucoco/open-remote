@@ -52,7 +52,7 @@ func TestFlutterWebIsServedAtRoot(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "index.html"), []byte("flutter-fixture"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(dir, "main.dart.js"), []byte("fixture-script"), 0600); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, "flutter_bootstrap.js"), []byte("fixture-script"), 0600); err != nil {
 		t.Fatal(err)
 	}
 	broker := NewServer(ServerConfig{FlutterWebDirectory: dir})
@@ -71,7 +71,7 @@ func TestFlutterWebIsServedAtRoot(t *testing.T) {
 		!strings.Contains(root.Header().Get("Content-Security-Policy"), "base-uri 'self'") {
 		t.Fatal("Flutter app or policy missing at /")
 	}
-	if asset := get("/main.dart.js"); asset.Code != 200 || asset.Body.String() != "fixture-script" {
+	if asset := get("/flutter_bootstrap.js"); asset.Code != 200 || asset.Body.String() != "fixture-script" {
 		t.Fatal("Flutter script unavailable")
 	}
 	authorize := get("/authorize")
@@ -162,7 +162,7 @@ func TestFlutterFontCacheExclusions(t *testing.T) {
 	}
 	for _, path := range []string{
 		regular, fontDir + "HarmonyOS_SansSC_Light.ttf", "/HarmonyOS_SansSC_Regular.ttf",
-		"/version.json", "/flutter_bootstrap.js", "/assets/FontManifest.json",
+		"/version.json", "/main.dart.js.map", "/other.wasm", "/assets/FontManifest.json",
 	} {
 		if err := os.WriteFile(filepath.Join(dir, path), []byte("fixture"), 0600); err != nil {
 			t.Fatal(err)
@@ -193,4 +193,69 @@ func TestFlutterFontCacheExclusions(t *testing.T) {
 		t.Fatal(err)
 	}
 	check(handler, regular)
+}
+
+func TestFlutterRuntimeRevalidation(t *testing.T) {
+	dir := t.TempDir()
+	handler := NewServer(ServerConfig{FlutterWebDirectory: dir})
+	for _, path := range []string{
+		"/main.dart.js",
+		"/canvaskit/canvaskit.js", "/canvaskit/canvaskit.wasm",
+		"/canvaskit/chromium/canvaskit.js", "/canvaskit/chromium/canvaskit.wasm",
+		"/canvaskit/webparagraph/canvaskit.js", "/canvaskit/webparagraph/canvaskit.wasm",
+	} {
+		t.Run(path, func(t *testing.T) {
+			name := filepath.Join(dir, path)
+			if err := os.MkdirAll(filepath.Dir(name), 0700); err != nil {
+				t.Fatal(err)
+			}
+			request := func(method, etag string, status int) *httptest.ResponseRecorder {
+				t.Helper()
+				req := httptest.NewRequest(method, path, nil)
+				if etag != "" {
+					req.Header.Set("If-None-Match", etag)
+				}
+				rec := httptest.NewRecorder()
+				handler.ServeHTTP(rec, req)
+				want := "private, no-cache"
+				if status == 404 {
+					want = "no-store"
+				}
+				if got := rec.Result().Header.Get("Cache-Control"); rec.Code != status || got != want {
+					t.Fatalf("%s: HTTP %d, Cache-Control %q, want %d, %q", method, rec.Code, got, status, want)
+				}
+				return rec
+			}
+			request("GET", "", 404)
+			if err := os.WriteFile(name, []byte("first"), 0600); err != nil {
+				t.Fatal(err)
+			}
+			get := request("GET", "", 200)
+			tag := get.Header().Get("ETag")
+			if tag == "" || get.Body.String() != "first" {
+				t.Fatalf("missing validator or incorrect body: %v", get.Header())
+			}
+			for _, method := range []string{"GET", "HEAD"} {
+				cached := request(method, tag, 304)
+				if cached.Body.Len() != 0 || cached.Header().Get("ETag") != tag {
+					t.Fatalf("%s: unexpected 304 response", method)
+				}
+			}
+			// A release can replace a file without changing its length or timestamp.
+			info, err := os.Stat(name)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(name, []byte("later"), 0600); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Chtimes(name, info.ModTime(), info.ModTime()); err != nil {
+				t.Fatal(err)
+			}
+			updated := request("GET", tag, 200)
+			if updated.Body.String() != "later" || updated.Header().Get("ETag") == tag {
+				t.Fatal("stale runtime asset after replacement")
+			}
+		})
+	}
 }
