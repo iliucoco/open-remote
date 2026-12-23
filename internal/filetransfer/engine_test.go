@@ -10,6 +10,7 @@ import (
 	"context"
 	"crypto/rand"
 	"crypto/sha256"
+	"encoding/json"
 	"fmt"
 	"net"
 	"os"
@@ -283,6 +284,79 @@ func TestWebRTCBidirectionalTransferAndBrowsingP2PAndRelay(t *testing.T) {
 			mu.Unlock()
 			if gotRefreshes != 4 {
 				t.Fatalf("expected 4 refresh callbacks, got %d", gotRefreshes)
+			}
+		})
+	}
+}
+
+func TestDownloadWaitsForPullMetadata(t *testing.T) {
+	payload := []byte("download with no size hint")
+	for _, tc := range []struct {
+		name        string
+		finishFirst bool
+		badHash     bool
+		cancelPull  bool
+	}{
+		{name: "finish before data", finishFirst: true},
+		{name: "data before finish"},
+		{name: "reject wrong hash", finishFirst: true, badHash: true},
+		{name: "cancel before response", cancelPull: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			host, client, _, _ := newTestPeerPair(t, false)
+			dir := t.TempDir()
+			ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+			defer cancel()
+
+			// Deliver the response, data and finish back-to-back in both stream orders.
+			host.ctrl.OnMessage(func(msg webrtc.DataChannelMessage) {
+				var req CtrlMessage
+				if json.Unmarshal(msg.Data, &req) != nil || req.Kind != "tx_pull" {
+					return
+				}
+				if tc.cancelPull {
+					cancel()
+					return
+				}
+				client.onCtrlMessage(CtrlMessage{
+					Kind:       "tx_pull_resp",
+					ReqID:      req.ReqID,
+					TransferID: req.TransferID,
+					Size:       int64(len(payload)),
+				})
+				sum := sha256.Sum256(payload)
+				if tc.badHash {
+					sum[0] ^= 1
+				}
+				finish := CtrlMessage{Kind: "tx_finish", TransferID: req.TransferID, SHA256: fmt.Sprintf("%x", sum)}
+				if tc.finishFirst {
+					client.onCtrlMessage(finish)
+				}
+				client.onDataFrame(req.TransferID, 0, payload)
+				if !tc.finishFirst {
+					client.onCtrlMessage(finish)
+				}
+			})
+
+			result, err := client.DownloadFile(ctx, "pull", "remote.bin", dir, "local.bin",
+				0, 0, "rename", false, func() bool { return false }, nil, nil)
+			if tc.badHash || tc.cancelPull {
+				if tc.cancelPull && err != context.Canceled {
+					t.Fatalf("expected cancellation, got %v", err)
+				}
+				if tc.badHash && (err == nil || err.Error() != "文件 SHA-256 校验失败") {
+					t.Fatalf("expected hash mismatch, got %v", err)
+				}
+				if files, err := os.ReadDir(dir); err != nil || len(files) != 0 {
+					t.Fatalf("unexpected files after failed download: %v, %v", files, err)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got, err := os.ReadFile(result.SavedPath); err != nil || !bytes.Equal(got, payload) {
+				t.Fatalf("downloaded %q, want %q, err=%v", got, payload, err)
 			}
 		})
 	}
