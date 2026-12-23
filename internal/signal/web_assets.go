@@ -6,6 +6,9 @@
 package signal
 
 import (
+	"crypto/sha256"
+	"fmt"
+	"io"
 	"net/http"
 	"os"
 	"path"
@@ -13,12 +16,14 @@ import (
 )
 
 var webFontPath = regexp.MustCompile(`^/assets/packages/openremote_ui/assets/fonts/HarmonyOS_SansSC_(Regular|Medium|Semibold|Bold)[.]ttf$`)
+var webRuntimePath = regexp.MustCompile(`^/(main[.]dart[.]js|canvaskit/((chromium|webparagraph)/)?canvaskit[.](js|wasm))$`)
 
 func flutterWebHandler(dir string) http.Handler {
 	files := http.FileServer(http.Dir(dir))
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		response := flutterResponse{ResponseWriter: w}
-		if !webFontPath.MatchString(r.URL.Path) {
+		font := webFontPath.MatchString(r.URL.Path)
+		if !font && !webRuntimePath.MatchString(r.URL.Path) {
 			files.ServeHTTP(response, r)
 			return
 		}
@@ -53,21 +58,35 @@ func flutterWebHandler(dir string) http.Handler {
 			http.NotFound(w, r)
 			return
 		}
-		response.publicFont = r.URL.EscapedPath() == r.URL.Path
-		w.Header().Set("Content-Type", "font/ttf")
+		if r.URL.EscapedPath() == r.URL.Path {
+			if font {
+				response.cacheControl = "public, max-age=3600, must-revalidate"
+				w.Header().Set("Content-Type", "font/ttf")
+			} else {
+				// Validate the actual bytes, even when a release preserves timestamps.
+				// A weak tag also works across the proxy's content encodings.
+				hash := sha256.New()
+				if n, err := io.Copy(hash, io.NewSectionReader(file, 0, info.Size())); err != nil || n != info.Size() {
+					http.Error(w, "cannot read web asset", http.StatusInternalServerError)
+					return
+				}
+				w.Header().Set("ETag", fmt.Sprintf(`W/"%x"`, hash.Sum(nil)))
+				response.cacheControl = "private, no-cache"
+			}
+		}
 		http.ServeContent(response, r, name, info.ModTime(), file)
 	})
 }
 
 type flutterResponse struct {
 	http.ResponseWriter
-	publicFont bool
+	cacheControl string
 }
 
 func (w flutterResponse) WriteHeader(status int) {
 	// ServeContent can remove Cache-Control on errors or return 412 directly.
-	if w.publicFont && (status == http.StatusOK || status == http.StatusPartialContent || status == http.StatusNotModified) {
-		w.Header().Set("Cache-Control", "public, max-age=3600, must-revalidate")
+	if w.cacheControl != "" && (status == http.StatusOK || status == http.StatusPartialContent || status == http.StatusNotModified) {
+		w.Header().Set("Cache-Control", w.cacheControl)
 	} else if status >= 400 {
 		w.Header().Set("Cache-Control", "no-store")
 	}
