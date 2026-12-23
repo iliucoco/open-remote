@@ -60,6 +60,9 @@ func TestFlutterWebIsServedAtRoot(t *testing.T) {
 		t.Helper()
 		rec := httptest.NewRecorder()
 		broker.ServeHTTP(rec, httptest.NewRequest("GET", path, nil))
+		if got := rec.Result().Header.Get("Cache-Control"); got != "no-store" {
+			t.Errorf("%s: Cache-Control = %q", path, got)
+		}
 		return rec
 	}
 	root := get("/")
@@ -90,4 +93,104 @@ func TestFlutterWebIsServedAtRoot(t *testing.T) {
 	if off.Code != http.StatusNotFound {
 		t.Fatal("app route unexpectedly enabled")
 	}
+}
+
+const fontDir = "/assets/packages/openremote_ui/assets/fonts/"
+
+func TestFlutterFontCache(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(dir, fontDir), 0700); err != nil {
+		t.Fatal(err)
+	}
+	handler := NewServer(ServerConfig{FlutterWebDirectory: dir})
+	request := func(method, path, header, value string, status int) *httptest.ResponseRecorder {
+		t.Helper()
+		req := httptest.NewRequest(method, path, nil)
+		if header != "" {
+			req.Header.Set(header, value)
+		}
+		rec := httptest.NewRecorder()
+		handler.ServeHTTP(rec, req)
+		want := "public, max-age=3600, must-revalidate"
+		if status >= 400 {
+			want = "no-store"
+		}
+		if got := rec.Result().Header.Get("Cache-Control"); rec.Code != status || got != want {
+			t.Fatalf("%s %s (%s): HTTP %d, Cache-Control %q, want %d, %q", method, path, header, rec.Code, got, status, want)
+		}
+		return rec
+	}
+	for _, weight := range []string{"Regular", "Medium", "Semibold", "Bold"} {
+		path := fontDir + "HarmonyOS_SansSC_" + weight + ".ttf"
+		request("GET", path, "", "", 404)
+		if err := os.WriteFile(filepath.Join(dir, path), []byte("fixture"), 0600); err != nil {
+			t.Fatal(err)
+		}
+		get := request("GET", path, "", "", 200)
+		modified := get.Header().Get("Last-Modified")
+		if get.Body.String() != "fixture" || modified == "" || get.Header().Get("Content-Type") != "font/ttf" {
+			t.Fatalf("unexpected font response: %v", get.Header())
+		}
+		head := request("HEAD", path, "", "", 200)
+		if head.Body.Len() != 0 || head.Header().Get("Content-Length") != "7" {
+			t.Fatal("incorrect font HEAD response")
+		}
+		request("GET", path, "If-Modified-Since", modified, 304)
+		request("GET", path, "If-Match", `"stale"`, 412)
+		request("GET", path, "Range", "bytes=8-", 416)
+		if part := request("GET", path, "Range", "bytes=1-3", 206); part.Body.String() != "ixt" {
+			t.Fatal("incorrect partial font response")
+		}
+	}
+}
+
+func TestFlutterFontCacheExclusions(t *testing.T) {
+	dir := t.TempDir()
+	fonts := filepath.Join(dir, fontDir)
+	if err := os.MkdirAll(fonts, 0700); err != nil {
+		t.Fatal(err)
+	}
+	const regular = fontDir + "HarmonyOS_SansSC_Regular.ttf"
+	handler := NewServer(ServerConfig{FlutterWebDirectory: dir})
+	check := func(h http.Handler, path string) {
+		t.Helper()
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, httptest.NewRequest("GET", path, nil))
+		if got := rec.Result().Header.Get("Cache-Control"); got != "no-store" {
+			t.Errorf("%s: HTTP %d, Cache-Control = %q", path, rec.Code, got)
+		}
+	}
+	for _, path := range []string{
+		regular, fontDir + "HarmonyOS_SansSC_Light.ttf", "/HarmonyOS_SansSC_Regular.ttf",
+		"/version.json", "/flutter_bootstrap.js", "/assets/FontManifest.json",
+	} {
+		if err := os.WriteFile(filepath.Join(dir, path), []byte("fixture"), 0600); err != nil {
+			t.Fatal(err)
+		}
+		if path != regular {
+			check(handler, path)
+		}
+	}
+	check(NewServer(ServerConfig{}), regular)
+	for _, path := range []string{
+		"/admin", "/authorize", "/api/account", "/api/account/devices", "/api/compatibility",
+		"/x/.." + regular, "/%2e" + regular, strings.Replace(regular, "Regular", "%52egular", 1),
+	} {
+		check(handler, path)
+	}
+	if err := os.Mkdir(filepath.Join(fonts, "HarmonyOS_SansSC_Bold.ttf"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	check(handler, fontDir+"HarmonyOS_SansSC_Bold.ttf")
+	if err := os.Symlink(filepath.Base(regular), filepath.Join(fonts, "HarmonyOS_SansSC_Medium.ttf")); err != nil {
+		t.Skipf("symlinks unavailable: %v", err)
+	}
+	check(handler, fontDir+"HarmonyOS_SansSC_Medium.ttf")
+	if err := os.Rename(fonts, fonts+"-real"); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("fonts-real", fonts); err != nil {
+		t.Fatal(err)
+	}
+	check(handler, regular)
 }
