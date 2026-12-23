@@ -6,8 +6,12 @@
 @TestOn('browser')
 library;
 
+import 'package:flutter/gestures.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:openremote_app/mock.dart';
+import 'package:openremote_app/pages/remote_screen.dart';
 import 'package:openremote_app/session_window.dart';
 import 'package:openremote_app/state.dart';
 import 'package:openremote_client/openremote_client.dart';
@@ -16,6 +20,71 @@ import 'package:openremote_ui/openremote_ui.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+
+  group('browser context menu', () {
+    setUp(() {
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(
+            SystemChannels.contextMenu,
+            (_) async => null,
+          );
+    });
+
+    const picture = Center(
+      child: WebRemoteControlRegion(child: SizedBox(width: 320, height: 180)),
+    );
+
+    testWidgets('secondary clicks reach the picture without a browser menu', (
+      tester,
+    ) async {
+      final buttons = <int>[];
+      await tester.pumpWidget(
+        Listener(
+          onPointerDown: (event) => buttons.add(event.buttons),
+          onPointerUp: (event) => buttons.add(event.buttons),
+          child: picture,
+        ),
+      );
+      final mouse = await tester.createGesture(
+        kind: PointerDeviceKind.mouse,
+        buttons: kSecondaryButton,
+      );
+      final center = tester.getCenter(find.byType(WebRemoteControlRegion));
+      await mouse.addPointer(location: Offset.zero);
+      expect(BrowserContextMenu.enabled, isTrue);
+      await mouse.moveTo(center);
+      await tester.pump();
+      expect(BrowserContextMenu.enabled, isFalse);
+      await mouse.down(center);
+      await mouse.up();
+      expect(buttons, [kSecondaryButton, 0]);
+      await mouse.moveTo(Offset.zero);
+      await tester.pump();
+      expect(BrowserContextMenu.enabled, isTrue);
+
+      await mouse.moveTo(center);
+      await tester.pump();
+      expect(BrowserContextMenu.enabled, isFalse);
+      await tester.pumpWidget(const SizedBox.shrink());
+      expect(BrowserContextMenu.enabled, isTrue);
+      await mouse.removePointer();
+    });
+
+    testWidgets('leaving a picture preserves an already disabled menu', (
+      tester,
+    ) async {
+      await BrowserContextMenu.disableContextMenu();
+      addTearDown(BrowserContextMenu.enableContextMenu);
+      await tester.pumpWidget(picture);
+      final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+      await mouse.addPointer(
+        location: tester.getCenter(find.byType(WebRemoteControlRegion)),
+      );
+      await tester.pumpWidget(const SizedBox.shrink());
+      expect(BrowserContextMenu.enabled, isFalse);
+      await mouse.removePointer();
+    });
+  });
 
   test(
     'browser can target a signed-in account desktop without hosting',
