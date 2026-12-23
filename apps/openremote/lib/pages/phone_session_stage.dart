@@ -559,7 +559,7 @@ extension _SessionStage on _PhoneSessionPageState {
                                   _connectionCovered ? 'update' : _phase,
                                 ),
                                 deviceName: widget.deviceName,
-                                phase: _phase == RemotePhase.waiting && _remote?.isAssist != true
+                                phase: !kIsWeb && _phase == RemotePhase.waiting && _remote?.isAssist != true
                                     ? RemotePhase.connecting
                                     : _phase,
                                 error: _error,
@@ -863,6 +863,8 @@ extension _SessionStage on _PhoneSessionPageState {
                         )
                       else if (snapshot != null)
                         RawImage(image: snapshot, fit: BoxFit.fill)
+                      else if (kIsWeb && picture != null)
+                        picture.webVideo
                       else if (_multiScreen.merged case final layout?)
                         MultiScreenPicture(layout: layout, mainTexture: picture!.textureId)
                       else if (hdr && defaultTargetPlatform == TargetPlatform.iOS)
