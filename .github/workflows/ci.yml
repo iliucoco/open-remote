@@ -3,7 +3,7 @@ name: CI
 on:
   pull_request:
   push:
-    branches: [master, main]
+    branches: [master, main, dev]
   workflow_dispatch:
 
 permissions:
@@ -26,10 +26,15 @@ jobs:
         with:
           go-version-file: go.mod
           cache: false
-      - name: Verify modules, build and test
+      - name: Verify modules
         run: |
           go mod download
           go mod verify
+      - name: Check Go module security advisories
+        working-directory: cmd/open-remote
+        run: go run golang.org/x/vuln/cmd/govulncheck@v1.11.0 -scan=module
+      - name: Build and test
+        run: |
           go vet -mod=readonly ./...
           go build -mod=readonly ./...
           go test -mod=readonly ./...
@@ -91,6 +96,18 @@ jobs:
         run: flutter analyze --no-pub
       - name: Test Dart and Flutter packages
         run: ./scripts/test-packages.sh
+      - name: Check Dart and Flutter package security advisories
+        shell: bash
+        run: |
+          for manifest in apps/openremote/pubspec.yaml packages/*/pubspec.yaml; do
+            echo "Checking $manifest"
+            (cd "${manifest%/*}" && flutter pub outdated --json --show-all) | jq -e '
+              [.packages[] | select(.current != null)] as $locked |
+              [$locked[] | select(.isCurrentAffectedByAdvisory != false) | .package] as $affected |
+              if ($locked | length) == 0 then error("No locked packages found")
+              elif ($affected | length) > 0 then error("Check security advisories for " + ($affected | join(", ")))
+              else true end'
+          done
       - name: Run client tests when present
         if: hashFiles('apps/openremote/test/**/*_test.dart') != ''
         working-directory: apps/openremote

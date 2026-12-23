@@ -49,7 +49,7 @@ services:
     networks:
       proxy:
         ipv4_address: ${OPENREMOTE_PROXY_PREFIX:-172.29.247}.2
-    image: caddy:2-alpine
+    image: caddy:2-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0
     environment:
       PUBLIC_DOMAIN: ${PUBLIC_DOMAIN:?Set PUBLIC_DOMAIN}
     volumes:
