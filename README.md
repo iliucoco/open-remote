@@ -207,6 +207,8 @@ docker compose up -d --build
 
 Open `https://<your-domain>/` and check that the client loads. It uses the same server automatically. If startup fails, check that the container can read `.build/web/index.html` through the mount at `/srv/openremote/web/index.html`.
 
+Browsers and shared caches can reuse the four HarmonyOS Sans SC web fonts for one hour. The bundled Caddy configuration compresses full font responses with Zstandard or gzip when supported. If you replace a font at the same URL, allow up to one hour for cached copies to expire or clear the affected browser and CDN caches.
+
 ## Security
 
 - Media and data travel over WebRTC, encrypted with DTLS and SRTP between the two devices. The relay forwards encrypted packets.
