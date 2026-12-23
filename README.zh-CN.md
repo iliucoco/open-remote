@@ -207,6 +207,8 @@ docker compose up -d --build
 
 打开 `https://<你的域名>/`，确认出现客户端界面。网页端会自动使用当前服务器。若服务启动失败，请检查宿主机的 `.build/web/index.html` 是否已挂载到容器内的 `/srv/openremote/web/index.html` 并可读取。
 
+浏览器和共享缓存可复用四个字重的 HarmonyOS Sans SC 网页字体, 有效期为一小时. 随附的 Caddy 配置会根据客户端支持情况, 用 Zstandard 或 gzip 压缩完整的字体响应. 如果在原网址替换字体, 可等待最多一小时让缓存过期, 或清除对应的浏览器和 CDN 缓存.
+
 ## 安全
 
 - 画面和数据通过 WebRTC 传输，两台设备之间使用 DTLS 和 SRTP 加密。中继只转发加密后的数据包。
