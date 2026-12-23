@@ -12,6 +12,14 @@
 		}
 	}
 
+	@runtime path_regexp ^/(main[.]dart[.]js|canvaskit/((chromium|webparagraph)/)?canvaskit[.](js|wasm))$
+	encode @runtime zstd gzip {
+		match {
+			status 200
+			header Cache-Control "private, no-cache"
+		}
+	}
+
 	reverse_proxy signal:8080 {
 		header_up X-Real-IP {remote_host}
 	}
