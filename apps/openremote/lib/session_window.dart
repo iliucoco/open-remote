@@ -220,11 +220,11 @@ Future<void> openRemoteSession(
                       relayOnly: relayOnly,
                     )
                   : null,
-              onRestart: device.remote?.tools == true
+              onRestart: !kIsWeb && device.remote?.tools == true
                   ? (context) =>
                         runDeviceTool(context, device, DeviceTool.restart)
                   : null,
-              onShutdown: device.remote?.tools == true
+              onShutdown: !kIsWeb && device.remote?.tools == true
                   ? (context) =>
                         runDeviceTool(context, device, DeviceTool.shutdown)
                   : null,
@@ -567,7 +567,7 @@ RemoteTarget? remoteTargetFor(
     token: session.token,
     source: source,
     target: device.id,
-    unlockOwner: session.user,
+    unlockOwner: kIsWeb ? null : session.user,
     launchApp: launchApp,
     mode: view ? 'view' : 'control',
     relayOnly: g.preferRelay,
