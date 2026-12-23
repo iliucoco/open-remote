@@ -4,7 +4,15 @@
 # Third-party materials retain their own licenses. See THIRD_PARTY.md.
 
 {$PUBLIC_DOMAIN} {
-    reverse_proxy signal:8080 {
-        header_up X-Real-IP {remote_host}
-    }
+	@webfonts path_regexp ^/assets/packages/openremote_ui/assets/fonts/HarmonyOS_SansSC_(Regular|Medium|Semibold|Bold)[.]ttf$
+	encode @webfonts zstd gzip {
+		match {
+			status 200
+			header Cache-Control public,*
+		}
+	}
+
+	reverse_proxy signal:8080 {
+		header_up X-Real-IP {remote_host}
+	}
 }
