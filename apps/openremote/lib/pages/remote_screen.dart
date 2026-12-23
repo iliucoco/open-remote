@@ -8,7 +8,7 @@ import 'dart:convert';
 import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart'
-    show ValueListenable, defaultTargetPlatform;
+    show ValueListenable, defaultTargetPlatform, kIsWeb;
 import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/rendering.dart' show PlatformViewHitTestBehavior;
@@ -1103,6 +1103,7 @@ class RemoteScreenState extends State<RemoteScreen>
   }
 
   Widget _pictureOutput(ORRemoteViewer viewer) {
+    if (kIsWeb) return viewer.webVideo;
     if (widget.multiScreen?.merged case final layout?) {
       return MultiScreenPicture(layout: layout, mainTexture: viewer.textureId);
     }

@@ -590,7 +590,7 @@ class _SessionPreviewPageState extends State<SessionPreviewPage>
       seed: widget.seed,
       label: switch (_coordinator.phase) {
         RemotePhase.switching => reconnectLabel,
-        RemotePhase.waiting => _coordinator.remote?.isAssist == true
+        RemotePhase.waiting => kIsWeb || _coordinator.remote?.isAssist == true
             ? s.waitingApproval
             : s.connectingStatus,
         RemotePhase.failed =>

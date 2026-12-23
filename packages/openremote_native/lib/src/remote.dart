@@ -4,10 +4,14 @@
 // Third-party materials retain their own licenses. See THIRD_PARTY.md.
 
 import 'dart:async';
-import 'linux_stub.dart' if (dart.library.io) 'linux_remote.dart' as desktop;
+import 'linux_stub.dart'
+    if (dart.library.io) 'linux_remote.dart'
+    if (dart.library.js_interop) 'web_remote.dart' as platform;
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/rendering.dart' show PlatformViewHitTestBehavior;
 import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart' show HtmlElementView;
 
 /// Remote sessions (macOS, Windows). The bundled `open-remote` helper does the WebRTC
 /// transport; the plugin decodes the remote screen into a texture (viewer)
@@ -57,7 +61,7 @@ abstract final class ORRemote {
     }
   }
 
-  static final _channel = desktop.remoteChannel();
+  static final _channel = platform.remoteChannel();
   static final _viewers = <String, StreamController<Map<String, Object?>>>{};
   static final _hosts = <String, StreamController<Map<String, Object?>>>{};
   static bool _listening = false;
@@ -75,12 +79,12 @@ abstract final class ORRemote {
   static bool get supported =>
       !kIsWeb && supportsHostPlatform(defaultTargetPlatform.name.toLowerCase());
 
-  /// Platforms that can view and control remote devices (macOS, Windows, iOS, Android).
+  /// Desktop and mobile use the native viewer. Browsers use WebRTC directly.
   static bool get viewerSupported =>
+      kIsWeb ||
       supported ||
-      (!kIsWeb &&
-          (defaultTargetPlatform == TargetPlatform.iOS ||
-              defaultTargetPlatform == TargetPlatform.android));
+      defaultTargetPlatform == TargetPlatform.iOS ||
+      defaultTargetPlatform == TargetPlatform.android;
 
   static void _listen() {
     if (_listening) return;
@@ -359,6 +363,13 @@ class ORRemoteViewer {
 
   final String id;
   final int textureId;
+
+  HtmlElementView get webVideo => HtmlElementView(
+    key: ValueKey(id),
+    viewType: 'openremote_native/web-video',
+    creationParams: id,
+    hitTestBehavior: PlatformViewHitTestBehavior.transparent,
+  );
 
   /// macOS: show the `openremote_native/native-video` platform view instead of
   /// the texture, until `native-display-unavailable`.

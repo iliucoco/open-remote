@@ -5,6 +5,7 @@
 
 import 'dart:async';
 
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:material_ui/material_ui.dart';
 import 'package:openremote_client/openremote_client.dart';
 import 'package:openremote_native/openremote_native.dart';
@@ -161,7 +162,8 @@ class _DeviceDetailPageState extends State<DeviceDetailPage> {
       return {
         if (target.remote?.filesOnline == true && supportsFileTarget(remote))
           DeviceTool.files: () => openDeviceFiles(context, target),
-        if (remote != null &&
+        if (!kIsWeb &&
+            remote != null &&
             !remote.isAssist &&
             (target.platform == ORDevicePlatform.macos ||
                 target.platform == ORDevicePlatform.windows ||
@@ -170,7 +172,7 @@ class _DeviceDetailPageState extends State<DeviceDetailPage> {
             context, target, remote, onDesktop: canControl ? () => connect() : null,
           ),
         if (canControl) DeviceTool.watch: () => connect(view: true),
-        if (canControl && target.remote?.tools == true) ...{
+        if (!kIsWeb && canControl && target.remote?.tools == true) ...{
           DeviceTool.restart: () => runDeviceTool(context, target, DeviceTool.restart),
           DeviceTool.shutdown: () => runDeviceTool(context, target, DeviceTool.shutdown),
           if (ORRemote.supported && !g.localServices(target.id))
@@ -402,7 +404,7 @@ class _DeviceDetailPageState extends State<DeviceDetailPage> {
                     canLaunch: enabled &&
                         (device.remote?.accepts ?? true) &&
                         (AppState.demoMode ||
-                            remoteTargetFor(g, device) != null),
+                            !kIsWeb && remoteTargetFor(g, device) != null),
                     onLaunch: launch,
                   ),
               ],
@@ -515,6 +517,18 @@ Future<void> showTakeOverDialog(BuildContext context, MockDevice device, {requir
             error = null;
           });
           try {
+            if (kIsWeb && then != null) {
+              final available = await ORRemote.available();
+              if (!context.mounted) return;
+              final target = remoteTargetFor(g, device);
+              if (!available.helper || target == null || target.server != Uri.base.origin) {
+                setState(() {
+                  busy = false;
+                  error = s.remoteFailed;
+                });
+                return;
+              }
+            }
             await g.takeOver(device);
             if (context.mounted) Navigator.pop(context, true);
           } on ORClientFailure catch (e) {
