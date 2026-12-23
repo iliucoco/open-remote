@@ -328,6 +328,9 @@ func (e *PeerEngine) DownloadFile(
 			onOffset(offset)
 		}
 
+		// The data stream can overtake the pull response, and tx_finish can
+		// follow it before this goroutine runs. Neither may use the size hint.
+		rx.mu.Lock()
 		resp, err := e.request(ctx, CtrlMessage{
 			Kind:       "tx_pull",
 			TransferID: txID,
@@ -336,6 +339,11 @@ func (e *PeerEngine) DownloadFile(
 			ModTime:    expectedModTime,
 			Offset:     offset,
 		})
+		if err == nil {
+			rx.size = resp.Size
+			rx.modTime = resp.ModTime
+		}
+		rx.mu.Unlock()
 		if err != nil {
 			if isPaused() {
 				_ = e.sendCtrl(CtrlMessage{Kind: "tx_pause", TransferID: txID})
@@ -349,13 +357,6 @@ func (e *PeerEngine) DownloadFile(
 			}
 			return TransferResult{}, false, err
 		}
-		if resp.Size != expectedSize {
-			rx.mu.Lock()
-			rx.size = resp.Size
-			rx.modTime = resp.ModTime
-			rx.mu.Unlock()
-		}
-
 		for {
 			select {
 			case msg := <-waitCh:
