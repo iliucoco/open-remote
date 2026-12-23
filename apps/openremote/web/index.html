@@ -49,16 +49,79 @@ Third-party materials retain their own licenses. See THIRD_PARTY.md.
 
   <title>Open Remote</title>
   <link rel="manifest" href="manifest.json">
+  <style>
+    #startup {
+      position: fixed;
+      inset: 0;
+      z-index: 1;
+      display: grid;
+      place-content: center;
+      justify-items: center;
+      background: #fff;
+      color: #16181d;
+      font: 14px/1.5 system-ui, sans-serif;
+      --accent: #3378f6;
+      --track: #e8eaee;
+      --secondary: #5c6370;
+    }
+    #startup strong {
+      margin-top: 12px;
+      font-size: 24px;
+      letter-spacing: 0.04em;
+    }
+    #startup [role="progressbar"] {
+      width: min(240px, 70vw);
+      height: 5px;
+      margin: 28px 0 12px;
+      border-radius: 5px;
+      overflow: hidden;
+      background: var(--track);
+    }
+    #startup [role="progressbar"]::before {
+      content: "";
+      display: block;
+      width: 40%;
+      height: 100%;
+      border-radius: inherit;
+      background: var(--accent);
+      animation: loading 1.2s ease-in-out infinite alternate;
+    }
+    @keyframes loading {
+      to { transform: translateX(150%); }
+    }
+    #startup-status { color: var(--secondary); }
+    #startup a {
+      margin-top: 12px;
+      color: var(--accent);
+      animation: show-retry 0s 30s backwards;
+    }
+    @keyframes show-retry {
+      from { visibility: hidden; }
+    }
+    #startup.failed [role="progressbar"] { visibility: hidden; }
+    #startup.failed a { animation: none; }
+    @media (prefers-reduced-motion: reduce) {
+      #startup [role="progressbar"]::before { animation: none; width: 100%; }
+    }
+    @media (prefers-color-scheme: dark) {
+      #startup {
+        background: #141518;
+        color: #f2f3f5;
+        --accent: #4c8dff;
+        --track: #30333a;
+        --secondary: #a3a8b2;
+      }
+    }
+  </style>
 </head>
 <body>
-  <!--
-    You can customize the "flutter_bootstrap.js" script.
-    This is useful to provide a custom configuration to the Flutter loader
-    or to give the user feedback during the initialization process.
-
-    For more details:
-    * https://docs.flutter.dev/platform-integration/web/initialization
-  -->
+  <div id="startup" lang="zh-CN">
+    <img src="icons/Icon-192.png" width="64" height="64" alt="">
+    <strong>开源远控</strong>
+    <div role="progressbar" aria-labelledby="startup-status"></div>
+    <span id="startup-status" role="status">正在加载应用</span>
+    <a href="">重新加载</a>
+  </div>
   <script src="flutter_bootstrap.js" async></script>
 </body>
 </html>
