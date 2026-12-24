@@ -171,7 +171,18 @@ class _Viewer {
               );
             case 'end':
               stop(
-                msg['error'] as String? ?? (_hasFrame ? null : '远端已结束连接'),
+                msg['error'] as String? ??
+                    switch (msg['errorCode']) {
+                      'host_closed' => '对方已结束远程控制',
+                      'host_failed' => '被控端出错，连接已断开',
+                      'host_disconnected' =>
+                        '被控端已断开，可能是关机、断网或退出了 OpenRemote',
+                      'taken_over' => '已有另一台设备接管控制',
+                      'admin_ended' => '管理员已结束这次连接',
+                      'session_limit' => '已达到单次连接的最长时间',
+                      'auth_invalidated' => '账号登录已失效',
+                      _ => _hasFrame ? null : '远端已结束连接',
+                    },
                 msg['errorCode'] as String?,
               );
           }
